@@ -93,7 +93,7 @@ class Disegno(private val ctx: Context) {
      * dell'immagine di prova che il riquadro ha disegnato sul banco quando e' arrivata come dati.
      */
     fun riquadroMeteo(m: Meteo, icona: String, cielo: String): ByteArray {
-        if (Marca.AUTO == "MINI") return riquadroMeteoMini(m, icona, cielo)
+        if (casellaMini()) return riquadroMeteoMini(m, icona, cielo)
         val w = 360
         val h = 225
         val b = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
@@ -125,6 +125,16 @@ class Disegno(private val ctx: Context) {
         b.recycle()
         return out
     }
+
+    /**
+     * La casella e' quella rotonda della MINI se l'auto attuale (l'ultima collegata al Bluetooth, Parco) e' una MINI
+     * dal suo nome Bluetooth ("MINI12345", "MINI 12345", Marca.attuale); BMW e Supra hanno la casella BMW. Senza
+     * un'auto vista decide l'app: MINI Plus = MINI.
+     */
+    internal fun casellaMini(): Boolean = Marca.grafica(Marca.attuale(ctx)) == "MINI"
+
+    /** colore della marca dell'auto attuale per quello che si disegna per l'iDrive: una volta per pagina */
+    private fun accento(): Int = Marca.accento(Marca.attuale(ctx))
 
     /**
      * 2.40, MINI: il meteo nello stile della casella di serie MINI Connected (Foreca): tutto centrato sul cerchio
@@ -411,13 +421,14 @@ class Disegno(private val ctx: Context) {
     }
 
     fun paginaAvviso(titolo: String, testo: String): ByteArray {
+        val accento = accento()
         val (b, c) = nuovaTela()
         intestazione(c, titolo, "")
         // un tondo con la "i" nel colore della marca e il testo accanto, centrati nello spazio sotto il titolo
         val l = blocco(testo, pennello(28f, false, BIANCO), 1040, 37f, 6)
         val cy = 58f + (TELA_H - 58f) / 2f
-        c.drawCircle(60f, cy, 46f, Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 5f; color = Marca.ACCENTO; setShadowLayer(3f, 0f, 1f, OMBRA) })
-        scrivi(c, "i", 60f, cy - 34f, pennello(56f, true, Marca.ACCENTO, Paint.Align.CENTER), 68f)
+        c.drawCircle(60f, cy, 46f, Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 5f; color = accento; setShadowLayer(3f, 0f, 1f, OMBRA) })
+        scrivi(c, "i", 60f, cy - 34f, pennello(56f, true, accento, Paint.Align.CENTER), 68f)
         c.save(); c.translate(140f, cy - l.height / 2f); l.draw(c); c.restore()
         return png(b)
     }
@@ -471,11 +482,12 @@ class Disegno(private val ctx: Context) {
 
     /** la scheda scelta con la manopola: alone e bordo nel colore della marca */
     private fun evidenziaScheda(c: Canvas, r: RectF, raggio: Float) {
+        val accento = accento()
         c.drawRoundRect(r, raggio, raggio, Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = 0x38FFFFFF; setShadowLayer(14f, 0f, 0f, Marca.ACCENTO and 0x00FFFFFF or 0xAA000000.toInt())
+            color = 0x38FFFFFF; setShadowLayer(14f, 0f, 0f, accento and 0x00FFFFFF or 0xAA000000.toInt())
         })
         c.drawRoundRect(RectF(r.left + 1.5f, r.top + 1.5f, r.right - 1.5f, r.bottom - 1.5f), raggio, raggio,
-            Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 3f; color = Marca.ACCENTO })
+            Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 3f; color = accento })
     }
 
     // ---- notizie "in primo piano": a sinistra la notizia scelta in grande, a destra l'elenco
@@ -495,6 +507,7 @@ class Disegno(private val ctx: Context) {
         ritaglio(bitmapPrimoPiano(lista, titolo, fonte, -1), rettangoloRigaNotizia(i))
 
     private fun bitmapPrimoPiano(lista: List<Notizia>, titolo: String, fonte: String, scelta: Int): Bitmap {
+        val accento = accento()
         val (b, c) = nuovaTela()
         intestazione(c, titolo, "$fonte · ${lista.size} notizie")
 
@@ -513,7 +526,7 @@ class Disegno(private val ctx: Context) {
                 y += 6f
             }
             val testata = listOf(n.ora, fonte).filter { it.isNotEmpty() }.joinToString(" · ")
-            scrivi(c, testata, grande.left + 20f, y, pennello(18f, true, Marca.ACCENTO))
+            scrivi(c, testata, grande.left + 20f, y, pennello(18f, true, accento))
             y += 26f
             val lw = (grande.width() - 40f).toInt()
             // senza foto il riquadro e' tutto del testo: titolo e inizio della notizia piu' grandi
@@ -738,6 +751,7 @@ class Disegno(private val ctx: Context) {
     fun paginaAuto(
         nome: String, i: DatiAuto.Istantanea?, v: Viaggio.Dati?, rifornimento: Rifornimenti.Voce?, quando: Long, pieno: Double? = null,
     ): ByteArray {
+        val accento = accento()
         val (b, c) = nuovaTela()
         val ora = java.text.SimpleDateFormat("HH:mm", Locale.ITALY).apply { timeZone = Dati.ROMA }
         intestazione(c, nome, if (i != null && quando > 0) "Dati dell'iDrive · ${quandoDati(quando)}" else "")
@@ -776,8 +790,8 @@ class Disegno(private val ctx: Context) {
             val parte = (litri / pieno).coerceIn(0.02, 1.0).toFloat()
             val arco = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 style = Paint.Style.STROKE; strokeWidth = 10f; strokeCap = Paint.Cap.ROUND
-                color = if (riserva) arancio else Marca.ACCENTO
-                setShadowLayer(8f, 0f, 0f, (if (riserva) arancio else Marca.ACCENTO) and 0x00FFFFFF or 0x99000000.toInt())
+                color = if (riserva) arancio else accento
+                setShadowLayer(8f, 0f, 0f, (if (riserva) arancio else accento) and 0x00FFFFFF or 0x99000000.toInt())
             }
             c.drawArc(giro, inizio, ampiezza * parte, false, arco)
         }
@@ -971,6 +985,7 @@ class Disegno(private val ctx: Context) {
 
     /** miniatura della riga "Riepilogo" (63x54): anello dell'autonomia col numero dentro */
     fun miniaturaRiepilogo(i: DatiAuto.Istantanea?): ByteArray {
+        val accento = accento()
         val b = Bitmap.createBitmap(MINI_W, MINI_H, Bitmap.Config.ARGB_8888)
         val c = Canvas(b)
         val cx = MINI_W / 2f
@@ -980,7 +995,7 @@ class Disegno(private val ctx: Context) {
             style = Paint.Style.STROKE; strokeWidth = 4f; strokeCap = Paint.Cap.ROUND; color = 0x55FFFFFF
         })
         c.drawArc(giro, 135f, 200f, false, Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            style = Paint.Style.STROKE; strokeWidth = 4f; strokeCap = Paint.Cap.ROUND; color = Marca.ACCENTO
+            style = Paint.Style.STROKE; strokeWidth = 4f; strokeCap = Paint.Cap.ROUND; color = accento
         })
         val t = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = grassetto; textSize = 15f; color = BIANCO; textAlign = Paint.Align.CENTER }
         val testo = i?.autonomia?.let { String.format(Locale.ITALY, "%.0f", it) } ?: "km"
@@ -1050,6 +1065,7 @@ class Disegno(private val ctx: Context) {
 
     /** miniatura di riga per la lista delle notizie (63x54, angoli arrotondati) */
     fun miniatura(n: Notizia): ByteArray {
+        val accento = accento()
         val b = Bitmap.createBitmap(MINI_W, MINI_H, Bitmap.Config.ARGB_8888)
         val c = Canvas(b)
         val r = RectF(0f, 0f, MINI_W.toFloat(), MINI_H.toFloat())
@@ -1060,9 +1076,9 @@ class Disegno(private val ctx: Context) {
             // senza foto: tassello scuro con l'ora nel colore della marca, cosi' ogni riga ha la sua miniatura
             c.drawRoundRect(r, 6f, 6f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(38, 44, 54) })
             c.drawRoundRect(RectF(0f, MINI_H - 5f, MINI_W.toFloat(), MINI_H.toFloat()), 2f, 2f,
-                Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Marca.ACCENTO })
+                Paint(Paint.ANTI_ALIAS_FLAG).apply { color = accento })
             val t = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-                typeface = grassetto; textSize = 17f; color = Marca.ACCENTO; textAlign = Paint.Align.CENTER
+                typeface = grassetto; textSize = 17f; color = accento; textAlign = Paint.Align.CENTER
             }
             val testo = n.ora.ifEmpty { "ANSA" }
             c.drawText(testo, MINI_W / 2f, (MINI_H - 5f) / 2f - (t.descent() + t.ascent()) / 2f, t)

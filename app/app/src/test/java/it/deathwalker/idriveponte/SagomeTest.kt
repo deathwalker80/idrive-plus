@@ -79,7 +79,7 @@ class SagomeTest {
         val parti = DatiAuto.Parte.values().associateWith { DatiAuto.Stato.CHIUSO }.toMutableMap()
         parti[DatiAuto.Parte.PORTA_ANT_DX] = DatiAuto.Stato.APERTO
         parti[DatiAuto.Parte.FINESTRINO_POST_DX] = DatiAuto.Stato.APERTO
-        Sagome.ordinate(ctx).forEachIndexed { k, c ->
+        Sagome.ordinate(ctx, null).forEachIndexed { k, c ->
             val bt = "PROVA ${c.id}"
             val colore = el.colori[k % el.colori.size].rgb
             Foto.impostaSagoma(ctx, bt, Sagome.Scelta(c.id, colore, if (k == 0) el.tetti[1].second else null))

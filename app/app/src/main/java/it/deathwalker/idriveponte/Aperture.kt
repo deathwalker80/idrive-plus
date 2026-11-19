@@ -48,7 +48,7 @@ object Aperture {
         if (nm.getNotificationChannel(CANALE) == null) {
             nm.createNotificationChannel(NotificationChannel(CANALE, "Aperture rimaste aperte", NotificationManager.IMPORTANCE_HIGH))
         }
-        val nome = Parco.mostra(ctx, auto).ifEmpty { Marca.AUTO }
+        val nome = Parco.mostra(ctx, auto).ifEmpty { Marca.di(auto) }
         val apri = PendingIntent.getActivity(ctx, 3, Intent(ctx, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         val n = Notification.Builder(ctx, CANALE)
             .setSmallIcon(R.drawable.ic_auto)

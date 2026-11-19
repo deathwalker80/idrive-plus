@@ -107,7 +107,7 @@ object Parcheggio {
     }
 
     private fun geo(ctx: Context, p: Posto): Uri =
-        Uri.parse("geo:${p.lat},${p.lon}?q=${p.lat},${p.lon}(${Uri.encode(Parco.mostra(ctx, p.auto).ifEmpty { Marca.AUTO })})")
+        Uri.parse("geo:${p.lat},${p.lon}?q=${p.lat},${p.lon}(${Uri.encode(Parco.mostra(ctx, p.auto).ifEmpty { Marca.di(p.auto) })})")
 
     /** una notifica per auto (tag = nome Bluetooth): il parcheggio di un'auto non copre quello di un'altra */
     private fun notifica(ctx: Context, p: Posto) {
@@ -123,7 +123,7 @@ object Parcheggio {
         val apri = PendingIntent.getActivity(ctx, 2, Intent(ctx, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         val n = Notification.Builder(ctx, CANALE)
             .setSmallIcon(R.drawable.ic_parcheggio)
-            .setContentTitle("${Parco.mostra(ctx, p.auto).ifEmpty { Marca.AUTO }} parcheggiata")
+            .setContentTitle("${Parco.mostra(ctx, p.auto).ifEmpty { Marca.di(p.auto) }} parcheggiata")
             .setContentText(p.indirizzo.ifEmpty { "Tocca per vedere dove" })
             .setContentIntent(apri)
             .addAction(Notification.Action.Builder(null, "Portami ${Marca.alla(p.auto)}", pi).build())

@@ -26,6 +26,14 @@ class Pagina(val nome: String) {
         png = nuova
         epoch = System.currentTimeMillis() / 1000
     }
+
+    /** la pagina non vale piu' (disegnata per un'altra marca): come mai preparata */
+    fun svuota(perche: String) {
+        png = null
+        epoch = 0L
+        ultimo = 0L
+        esito = perche
+    }
 }
 
 /** un elenco per l'iDrive (Notizie, Notizie locali, Stato vettura) */
@@ -38,6 +46,14 @@ class Elenco(val nome: String) {
     fun metti(nuove: List<NotiziaPronta>) {
         notizie = nuove
         epoch = System.currentTimeMillis() / 1000
+    }
+
+    /** l'elenco non vale piu' (disegnato per un'altra marca): come mai preparato */
+    fun svuota(perche: String) {
+        notizie = emptyList()
+        epoch = 0L
+        ultimo = 0L
+        esito = perche
     }
 }
 
@@ -80,6 +96,11 @@ object Stato {
      * (PNG a tavolozza): icona grande, minima/massima, temperatura e cielo. Il plugin la manda al riquadro come dati.
      */
     @Volatile var riquadroPng: ByteArray? = null
+    /**
+     * La marca (Marca.attuale: quella dell'auto collegata) per cui sono state disegnate le pagine pronte qui sopra;
+     * "" = ancora nessuna. Se l'auto attuale e' di un'altra marca le pagine si buttano (Preparazione.controllaMarca).
+     */
+    @Volatile var marcaPagine = ""
     @Volatile var carburantiBreve: Pair<String, String>? = null     // "Benzina 1,975 €" to "Q8 · 1,2 km"
     @Volatile var trafficoBreve: Pair<String, String>? = null       // "3 eventi entro 100 km" to "A12: coda 2 km"
 

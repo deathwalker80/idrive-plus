@@ -20,6 +20,22 @@ class RiquadroTest {
     private val uscita = File("build/pagine/" + BuildConfig.FLAVOR).apply { mkdirs() }
 
     @Test
+    fun casellaDalNomeBluetooth() {
+        val app = RuntimeEnvironment.getApplication()
+        val d = Disegno(app)
+        // nessuna auto vista: decide l'app
+        assertEquals(BuildConfig.MARCA_AUTO == "MINI", d.casellaMini())
+        Parco.ricorda(app, "BMW 12345")
+        assertEquals(false, d.casellaMini())
+        Parco.ricorda(app, "MINI12345")
+        assertEquals(true, d.casellaMini())
+        Parco.ricorda(app, "mini 67890")
+        assertEquals(true, d.casellaMini())
+        Parco.ricorda(app, "Toyota Supra 24680")
+        assertEquals(false, d.casellaMini())
+    }
+
+    @Test
     fun immagineDelRiquadro() {
         val d = Disegno(RuntimeEnvironment.getApplication())
         val m = Dati.meteoDaJson(File("src/test/resources/dati/meteo.json").readText(), "La Spezia")

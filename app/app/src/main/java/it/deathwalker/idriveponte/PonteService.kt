@@ -91,6 +91,8 @@ class PonteService : Service() {
             }
             lavoro = Thread({ ciclo() }, "miniplus-lavoro").apply { isDaemon = true; start() }
         }
+        // collegato a un'auto (forse di un'altra marca): il lavoro si sveglia e ricontrolla subito la marca delle pagine
+        if (intent?.action == AZIONE_AVVIA) synchronized(sveglia) { sveglia.notifyAll() }
         if (intent?.action == AZIONE_AGGIORNA) {
             forza = true
             synchronized(sveglia) { sveglia.notifyAll() }
@@ -114,6 +116,8 @@ class PonteService : Service() {
         val disegno = Disegno(this)
         var wifiDa = 0L                 // da quando il telefono e' sul Wi-Fi della macchina
         while (attivo) {
+            // un'auto di un'altra marca: le pagine pronte si buttano subito, si ridisegnano ai giri dopo
+            try { Preparazione.controllaMarca(this) } catch (e: Exception) { }
             val wifi = Rete.ipWifiAuto()
             Stato.wifiAuto = wifi
             val adesso = System.currentTimeMillis()
@@ -172,7 +176,7 @@ class PonteService : Service() {
         val v = Viaggio.di(this, bt)
         val rifornimenti = Rifornimenti.elenco(this, bt)
         // capienza del serbatoio: il livello piu' alto visto dopo un rifornimento (per l'arco dell'anello)
-        val riepilogo = disegno.paginaAuto(Parco.mostra(this, bt).ifEmpty { Marca.AUTO }, ist, v, rifornimenti.firstOrNull(),
+        val riepilogo = disegno.paginaAuto(Parco.mostra(this, bt).ifEmpty { Marca.di(bt) }, ist, v, rifornimenti.firstOrNull(),
             quando, rifornimenti.maxOfOrNull { it.livello })
         Stato.auto.metti(riepilogo)
 

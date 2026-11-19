@@ -194,7 +194,7 @@ class MainActivity : Activity() {
                 isClickable = false
             }
             val (p1, t1) = rigaStato(s, "Servizio"); puntoServizio = p1; testoServizio = t1
-            val (p2, t2) = rigaStato(s, "Wi-Fi della ${Marca.AUTO}"); puntoWifi = p2; testoWifi = t2
+            val (p2, t2) = rigaStato(s, "Wi-Fi della ${Marca.attuale(this)}"); puntoWifi = p2; testoWifi = t2
             val (p3, t3) = rigaStato(s, "iDrive"); puntoIdrive = p3; testoIdrive = t3
             testoBt = piccolo(s, "")
             testoInCorso = piccolo(s, "").apply { setTextColor(ACCENTO) }
@@ -686,7 +686,7 @@ class MainActivity : Activity() {
             when {
                 recente -> "iDrive collegato"
                 Stato.servizioAttivo -> "in attesa dell'iDrive"
-                else -> "si accende col Bluetooth della ${Marca.AUTO}"
+                else -> "si accende col Bluetooth della ${Marca.attuale(this)}"
             }
         )
     }
@@ -708,7 +708,7 @@ class MainActivity : Activity() {
     }
 
     private fun dettaglioParcheggio(): Dettaglio {
-        val p = Parcheggio.tutti(this).firstOrNull() ?: return Dettaglio("Nessuno", "si salva da solo quando scendi ${Marca.dalla()}")
+        val p = Parcheggio.tutti(this).firstOrNull() ?: return Dettaglio("Nessuno", "si salva da solo quando scendi ${Marca.dalla(Parco.ultima(this))}")
         val dove = p.indirizzo.ifEmpty { String.format(Locale.ITALY, "%.5f, %.5f", p.lat, p.lon) }
         val via = dove.substringBefore(',').trim()
         val resto = dove.substringAfter(',', "").trim()
@@ -717,7 +717,7 @@ class MainActivity : Activity() {
 
     private fun dettaglioStorico(): Dettaglio {
         val voci = Storico.tutti(this)
-        val ultimo = voci.firstOrNull() ?: return Dettaglio("Nessun viaggio", "si registrano da soli quando scendi ${Marca.dalla()}")
+        val ultimo = voci.firstOrNull() ?: return Dettaglio("Nessun viaggio", "si registrano da soli quando scendi ${Marca.dalla(Parco.ultima(this))}")
         val mese = voci.filter { it.partenza >= inizioMese() }
         val kmMese = mese.mapNotNull { it.km }
         val grande = (if (mese.size == 1) "1 viaggio" else "${mese.size} viaggi") + " questo mese" +
@@ -1008,7 +1008,7 @@ class MainActivity : Activity() {
         tastoModificaAuto.visibility = if (autoNota != null) View.VISIBLE else View.GONE
         (tastoModificaAuto.parent as View).isClickable = autoNota != null
         punto(puntoServizio, if (Stato.servizioAttivo) VERDE else TENUE)
-        testoServizio.text = if (Stato.servizioAttivo) "acceso (${Parco.nelTesto(this, Stato.avviatoDa)})" else "spento: si accende da solo col Bluetooth della ${Marca.AUTO}"
+        testoServizio.text = if (Stato.servizioAttivo) "acceso (${Parco.nelTesto(this, Stato.avviatoDa)})" else "spento: si accende da solo col Bluetooth della ${Marca.attuale(this)}"
         tastoAccendi.text = if (Stato.servizioAttivo) "Spegni" else "Accendi"
         val wifi = Stato.wifiAuto
         punto(puntoWifi, if (wifi != null) VERDE else TENUE)
@@ -1092,13 +1092,13 @@ class MainActivity : Activity() {
         firmaParcheggi = firma
         boxParcheggi.removeAllViews()
         if (posti.isEmpty()) {
-            testo(boxParcheggi, "Ancora nessun parcheggio salvato: si salva da solo quando scendi ${Marca.dalla()}.")
+            testo(boxParcheggi, "Ancora nessun parcheggio salvato: si salva da solo quando scendi ${Marca.dalla(Parco.ultima(this))}.")
             val tasti = rigaTasti(boxParcheggi)
-            tasto(tasti, "Portami ${Marca.alla()}", false) {}.apply { isEnabled = false; setTextColor(TENUE) }
+            tasto(tasti, "Portami ${Marca.alla(Parco.ultima(this))}", false) {}.apply { isEnabled = false; setTextColor(TENUE) }
             return
         }
         posti.forEachIndexed { i, p ->
-            if (p.auto.isNotEmpty() || posti.size > 1) titoletto(boxParcheggi, Parco.mostra(this, p.auto).ifEmpty { Marca.AUTO }, i > 0)
+            if (p.auto.isNotEmpty() || posti.size > 1) titoletto(boxParcheggi, Parco.mostra(this, p.auto).ifEmpty { Marca.di(p.auto) }, i > 0)
             testo(boxParcheggi, Parcheggio.descrizione(p))
             // il viaggio finito con questo parcheggio: com'era l'auto quando sei sceso
             Viaggio.di(this, p.auto)?.takeIf { !it.inCorso && kotlin.math.abs(it.arrivo - p.quando) < 10 * 60 * 1000L }?.let { v ->
@@ -1224,7 +1224,7 @@ class MainActivity : Activity() {
     /** sagoma generica: carrozzeria, colore e tetto, con l'anteprima; i punti sono gia' al loro posto */
     private fun scegliSagoma(bt: String) {
         val el = Sagome.elenco(this)
-        val carrozzerie = Sagome.ordinate(this)
+        val carrozzerie = Sagome.ordinate(this, bt)
         val attuale = Foto.sagoma(this, bt)
         var id = attuale?.id ?: carrozzerie.first().id
         var colore = attuale?.colore ?: el.colori.first().rgb
@@ -1405,7 +1405,7 @@ class MainActivity : Activity() {
             if (firmaStorico != "vuoto") {
                 firmaStorico = "vuoto"
                 boxStorico.removeAllViews()
-                testo(boxStorico, "Ancora nessun viaggio: ogni viaggio si registra da solo quando scendi ${Marca.dalla()} " +
+                testo(boxStorico, "Ancora nessun viaggio: ogni viaggio si registra da solo quando scendi ${Marca.dalla(Parco.ultima(this))} " +
                     "(il telefono si scollega dal Bluetooth), con i km e i litri se l'iDrive li ha mandati.")
             }
             return
@@ -1433,7 +1433,7 @@ class MainActivity : Activity() {
             separatore(boxStorico)
             val titolo = giorno.format(Date(v.partenza)).replaceFirstChar { it.uppercase() } +
                 " · ${ora.format(Date(v.partenza))} → ${ora.format(Date(v.arrivo))}" +
-                if (piuAuto) " · ${Parco.mostra(this, v.auto).ifEmpty { Marca.AUTO }}" else ""
+                if (piuAuto) " · ${Parco.mostra(this, v.auto).ifEmpty { Marca.di(v.auto) }}" else ""
             val luoghi = if (v.da.isEmpty() && v.a.isEmpty()) "" else "${v.da.ifEmpty { "?" }} → ${v.a.ifEmpty { "?" }}"
             val dettagli = listOfNotNull(
                 v.km?.let { km(it) },
@@ -1488,7 +1488,7 @@ class MainActivity : Activity() {
             separatore(boxRifornimenti)
             val titolo = quando.format(Date(r.quando)).replaceFirstChar { it.uppercase() } +
                 String.format(Locale.ITALY, " · %.0f l", r.litri) +
-                if (piuAuto) " · ${Parco.mostra(this, r.auto).ifEmpty { Marca.AUTO }}" else ""
+                if (piuAuto) " · ${Parco.mostra(this, r.auto).ifEmpty { Marca.di(r.auto) }}" else ""
             val dove = listOf(r.marchio, r.luogo).filter { it.isNotEmpty() }.joinToString(", ")
                 .ifEmpty { if (r.lat == null) "posizione non disponibile" else "" }
             // km dal rifornimento precedente della stessa auto (contachilometri dell'iDrive)

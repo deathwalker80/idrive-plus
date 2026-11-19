@@ -50,9 +50,10 @@ object Sagome {
     private fun rgb(a: org.json.JSONArray) = (0xFF shl 24) or (a.getInt(0) shl 16) or (a.getInt(1) shl 8) or a.getInt(2)
 
     /** le carrozzerie della marca dell'app prima, poi le altre */
-    fun ordinate(ctx: Context): List<Carrozzeria> {
+    fun ordinate(ctx: Context, bt: String?): List<Carrozzeria> {
         val tutte = elenco(ctx).carrozzerie
-        return tutte.filter { Marca.AUTO in it.marche } + tutte.filter { Marca.AUTO !in it.marche }
+        val marca = Marca.di(bt)
+        return tutte.filter { marca in it.marche } + tutte.filter { marca !in it.marche }
     }
 
     fun nome(ctx: Context, id: String): String = elenco(ctx).carrozzerie.firstOrNull { it.id == id }?.nome ?: id

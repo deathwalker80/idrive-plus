@@ -46,12 +46,36 @@ object Preparazione {
     }
 
     /**
+     * Le pagine pronte valgono per la marca dell'auto per cui sono state disegnate (casella del riquadro, colori).
+     * Se la marca dell'auto attuale (Marca.attuale: l'ultima collegata al Bluetooth) e' un'altra, le pagine pronte e
+     * quelle salvate si buttano subito: l'iDrive non riceve pagine dell'altra marca. Qui non si disegna niente: si
+     * ridisegnano ai giri successivi di aggiorna(), una sezione per giro e dopo l'attesa del Wi-Fi come sempre.
+     * Ritorna true se ha buttato qualcosa.
+     */
+    @Synchronized
+    fun controllaMarca(ctx: Context): Boolean {
+        val marca = Marca.attuale(ctx)
+        val prima = Stato.marcaPagine
+        Stato.marcaPagine = marca
+        if (prima.isEmpty() || prima == marca) return false
+        val perche = "in attesa: pagine da ridisegnare per $marca"
+        for (p in listOf(Stato.meteo, Stato.carburanti, Stato.traffico, Stato.auto)) p.svuota(perche)
+        for (e in listOf(Stato.notizie, Stato.locali, Stato.vettura, Stato.meteoGiorni, Stato.notizieScelta,
+            Stato.localiScelta, Stato.carburantiScelta)) e.svuota(perche)
+        Stato.riquadroPng = null
+        tentativi.clear()
+        Cache.svuota(ctx)
+        return true
+    }
+
+    /**
      * continua: false appena chi l'ha chiamata deve fermarsi (servizio spento, lavoro interrotto da Android).
      * soloChieste (servizio in auto): si aggiornano solo le sezioni di quell'insieme, una per chiamata; ritorna true
      * se ne sono rimaste altre da fare (chi chiama torna presto). null (lontano dall'auto, o "tutto"): come sempre.
      */
     @Synchronized
     fun aggiorna(ctx: Context, disegno: Disegno, tutto: Boolean, soloChieste: Set<String>? = null, continua: () -> Boolean): Boolean {
+        controllaMarca(ctx)
         chieste = soloChieste
         unaPerGiro = soloChieste != null
         fatte = 0

@@ -116,7 +116,7 @@ object Pioggia {
         if (nm.getNotificationChannel(CANALE) == null) {
             nm.createNotificationChannel(NotificationChannel(CANALE, "Pioggia con l'auto aperta", NotificationManager.IMPORTANCE_HIGH))
         }
-        val nome = Parco.mostra(ctx, auto).ifEmpty { Marca.AUTO }
+        val nome = Parco.mostra(ctx, auto).ifEmpty { Marca.di(auto) }
         val quando = if (arrivo == "adesso") "sta piovendo" else "pioggia prevista alle $arrivo"
         val apri = PendingIntent.getActivity(ctx, 4, Intent(ctx, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         val testo = "Hai lasciato aperto: ${aperti.joinToString(", ")}" + if (posto.indirizzo.isNotEmpty()) " (${posto.indirizzo})" else ""

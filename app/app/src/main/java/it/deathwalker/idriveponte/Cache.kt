@@ -29,6 +29,10 @@ object Cache {
         if (caricata) return
         caricata = true
         val dir = cartella(ctx)
+        // le pagine salvate valgono solo per la marca per cui sono state disegnate (senza marca.txt: quella dell'app)
+        val marcaSalvata = try { File(dir, "marca.txt").readText().trim() } catch (e: Exception) { "" }.ifEmpty { Marca.AUTO }
+        if (marcaSalvata != Marca.attuale(ctx)) { svuota(ctx); caricaBrevi(dir); return }
+        var qualcosa = false
         for ((nome, p) in pagine()) try {
             val f = File(dir, "$nome.bin")
             if (!f.exists() || p.png != null) continue
@@ -41,6 +45,7 @@ object Cache {
                 p.ultimo = ultimo
                 p.esito = esito
                 salvate[nome] = p.epoch
+                qualcosa = true
             }
         } catch (e: Exception) { }
         for ((nome, e) in elenchi()) try {
@@ -61,8 +66,15 @@ object Cache {
                 e.ultimo = ultimo
                 e.esito = esito
                 salvate[nome] = e.epoch
+                qualcosa = true
             }
         } catch (ex: Exception) { }
+        if (qualcosa && Stato.marcaPagine.isEmpty()) Stato.marcaPagine = marcaSalvata
+        caricaBrevi(dir)
+    }
+
+    /** i testi in breve per la home dell'app: non dipendono dalla marca */
+    private fun caricaBrevi(dir: File) {
         try {
             val f = File(dir, "brevi.bin")
             if (f.exists()) DataInputStream(f.inputStream().buffered()).use { d ->
@@ -112,6 +124,20 @@ object Cache {
             }
             d.writeUTF(Stato.allerta)
         }
+        if (cambiato) try {
+            val tmp = File(dir, "marca.txt.tmp")
+            tmp.writeText(Stato.marcaPagine.ifEmpty { Marca.attuale(ctx) })
+            tmp.renameTo(File(dir, "marca.txt"))
+        } catch (e: Exception) { }
+    }
+
+    /** butta le pagine salvate (sono di un'altra marca); i testi in breve restano */
+    @Synchronized
+    fun svuota(ctx: Context) {
+        val dir = cartella(ctx)
+        for (nome in pagine().map { it.first } + elenchi().map { it.first }) try { File(dir, "$nome.bin").delete() } catch (e: Exception) { }
+        try { File(dir, "marca.txt").delete() } catch (e: Exception) { }
+        salvate.clear()
     }
 
     private fun scrivi(f: File, corpo: (DataOutputStream) -> Unit): Boolean = try {
