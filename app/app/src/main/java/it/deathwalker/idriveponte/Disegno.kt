@@ -93,6 +93,7 @@ class Disegno(private val ctx: Context) {
      * dell'immagine di prova che il riquadro ha disegnato sul banco quando e' arrivata come dati.
      */
     fun riquadroMeteo(m: Meteo, icona: String, cielo: String): ByteArray {
+        if (Marca.AUTO == "MINI") return riquadroMeteoMini(m, icona, cielo)
         val w = 360
         val h = 225
         val b = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
@@ -116,6 +117,50 @@ class Disegno(private val ctx: Context) {
         val pSotto = pennello(15f, true, TENUE)
         val spazio = destraTemp - pTemp.measureText(testoTemp) - 8f - 12f
         if (spazio > 30f) c.drawText(ellissi("${m.temp}° $cielo", pSotto, spazio), 8f, h - 10f, pSotto)
+        val out = try { PngLeggero.codifica(b) } catch (e: Throwable) {
+            val pieno = ByteArrayOutputStream()
+            b.compress(Bitmap.CompressFormat.PNG, 100, pieno)
+            pieno.toByteArray()
+        }
+        b.recycle()
+        return out
+    }
+
+    /**
+     * 2.40, MINI: il meteo nello stile della casella di serie MINI Connected (Foreca): tutto centrato sul cerchio
+     * della casella, icona grande in alto, massima/minima grandi sotto, il posto in piccolo in fondo.
+     * Il plugin mette l'immagine (360x225) a x 470, y 177 dello schermo, scalata a 320x200 (emulatore, giro 368):
+     * il centro del cerchio (x 640 dello schermo) cade a x 191 dell'immagine, non al suo centro.
+     */
+    private fun riquadroMeteoMini(m: Meteo, icona: String, cielo: String): ByteArray {
+        val w = 360
+        val h = 225
+        val cx = 191f
+        val b = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        val c = Canvas(b)
+        val lato = 118f
+        disegnaIcona(c, icona, cx - lato / 2f, 0f, lato)
+        val massima = m.max.toIntOrNull() ?: m.temp
+        val minima = m.min.toIntOrNull() ?: m.temp
+        val pTemp = TextPaint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG).apply {
+            textSize = 50f
+            typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
+            color = BIANCO
+            textAlign = Paint.Align.LEFT
+            setShadowLayer(3f, 0f, 1f, OMBRA)
+        }
+        val pUnita = TextPaint(pTemp).apply { textSize = 32f }
+        val testoTemp = "$massima/$minima"
+        val unita = "°C"
+        val larghezzaTemp = pTemp.measureText(testoTemp)
+        val stacco = 8f
+        val x0 = cx - (larghezzaTemp + stacco + pUnita.measureText(unita)) / 2f
+        val baseTemp = 166f
+        c.drawText(testoTemp, x0, baseTemp, pTemp)
+        c.drawText(unita, x0 + larghezzaTemp + stacco, baseTemp, pUnita)
+        val pPosto = pennello(22f, false, TENUE, Paint.Align.CENTER)
+        val posto = m.citta.ifBlank { cielo }
+        if (posto.isNotBlank()) c.drawText(ellissi(posto, pPosto, 300f), cx, 204f, pPosto)
         val out = try { PngLeggero.codifica(b) } catch (e: Throwable) {
             val pieno = ByteArrayOutputStream()
             b.compress(Bitmap.CompressFormat.PNG, 100, pieno)
