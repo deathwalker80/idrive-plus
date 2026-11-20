@@ -5,9 +5,9 @@ import android.content.Context
 /**
  * Parco vetture: ogni auto si riconosce dal suo nome Bluetooth ("MINI12345", "BMW 67890", ...) e si aggiunge da sola
  * la prima volta che il telefono si collega al suo Bluetooth (o a mano dalle auto associate al telefono).
- * Per ogni auto restano separati il nome da mostrare, il carburante e il parcheggio (Parcheggio).
+ * Per ogni auto restano separati il nome da mostrare, il motore e il parcheggio (Parcheggio).
  * Il nome e' solo un'etichetta: l'auto si riconosce sempre dal nome Bluetooth vero, che resta salvato com'e'.
- * Un nome o un carburante dato prima di aver mai collegato un'auto vale per tutte quelle che non ne hanno uno proprio.
+ * Un nome o un motore dato prima di aver mai collegato un'auto vale per tutte quelle che non ne hanno uno proprio.
  * L'auto "attuale" e' l'ultima che si e' collegata (o scollegata): e' quella dell'iDrive in questo momento.
  */
 object Parco {
@@ -18,7 +18,11 @@ object Parco {
     private const val NOTE = "auto_bt_note"         // tutti i nomi Bluetooth delle auto del parco
     private const val NOME = "nome_auto:"           // + nome Bluetooth ("" = vale per tutte)
     private const val VISTA = "auto_vista:"         // + nome Bluetooth: ultimo collegamento o scollegamento (ms)
-    private const val CARBURANTE = "carburante"     // + ":" + nome Bluetooth; da solo = vale per tutte
+    private const val CARBURANTE = "carburante"     // fino alla 3.30: codice MIMIT scelto (migraMotore lo trasforma in motore)
+    private const val MOTORE = "motore"             // + ":" + nome Bluetooth; da solo = vale per tutte: b / d / i, scelta dell'utente
+    private const val MOTORE_AUTO = "motore_auto"   // + ":" + nome Bluetooth: b / d, quello che ha detto l'auto (engine.info)
+    private const val MOTORE_IGNORA = "motore_ignora" // + ":" + nome Bluetooth: il valore dell'auto per cui "Lascia così"
+    private const val MOTORE_MIGRATO = "motore_migrato"
 
     private fun prefs(ctx: Context) = ctx.getSharedPreferences("ponte", Context.MODE_PRIVATE)
 
@@ -44,13 +48,14 @@ object Parco {
         e.apply()
     }
 
-    /** toglie un'auto dal parco con nome, carburante, parcheggio, storico viaggi, rifornimenti e foto; se si ricollega al Bluetooth torna da sola */
+    /** toglie un'auto dal parco con nome, motore, parcheggio, storico viaggi, rifornimenti e foto; se si ricollega al Bluetooth torna da sola */
     fun togli(ctx: Context, bt: String) {
         val b = bt.trim()
         val note = note(ctx)
         note.remove(b)
         val p = prefs(ctx)
         val e = p.edit().putStringSet(NOTE, note).remove(NOME + b).remove("$CARBURANTE:$b").remove(VISTA + b)
+            .remove("$MOTORE:$b").remove("$MOTORE_AUTO:$b").remove("$MOTORE_IGNORA:$b")
         if (p.getString(ULTIMA, null) == b) {
             val altra = note.maxByOrNull { p.getLong(VISTA + it, 0L) }
             if (altra != null) e.putString(ULTIMA, altra) else e.remove(ULTIMA)
@@ -84,19 +89,89 @@ object Parco {
     /** ultimo collegamento o scollegamento dell'auto (ms), 0 se mai visto da quando c'e' il parco */
     fun vista(ctx: Context, bt: String): Long = prefs(ctx).getLong(VISTA + bt.trim(), 0L)
 
-    // ---- carburante ---------------------------------------------------------------------------------------------
+    // ---- motore ---------------------------------------------------------------------------------------------------
+    // b = benzina, d = diesel, i = ibrida benzina plug-in. Vale la scelta dell'utente; se non ha mai scelto, quello
+    // che ha detto l'auto (engine.info, fuelType: 6 = diesel, un altro valore valido = benzina; l'ibrida l'auto non
+    // la dice). Dal motore vengono il carburante dei prezzi MIMIT e la scala del contagiri del riquadro.
 
-    /** codice del carburante dell'auto (Fonti.CARBURANTI); null = quello per tutte */
-    fun carburante(ctx: Context, bt: String?): Int {
+    private fun chiave(base: String, bt: String?): String { val b = bt?.trim().orEmpty(); return if (b.isEmpty()) base else "$base:$b" }
+
+    private fun valido(m: String?, ibrida: Boolean): String? = when (m) { "b", "d" -> m; "i" -> if (ibrida) m else null; else -> null }
+
+    /**
+     * Una volta sola, al primo avvio dopo la 3.30: il carburante scelto a mano (codice MIMIT) diventa il motore scelto
+     * dall'utente (2 = diesel; 1, 3 e 4 = benzina: metano e GPL non si considerano piu'). Dove non c'era niente di
+     * salvato il motore resta vuoto: lo dira' l'auto.
+     */
+    @Synchronized
+    fun migraMotore(ctx: Context) {
         val p = prefs(ctx)
-        val b = bt?.trim().orEmpty()
-        val tutte = p.getInt(CARBURANTE, 1)
-        return if (b.isEmpty()) tutte else p.getInt("$CARBURANTE:$b", tutte)
+        if (p.getBoolean(MOTORE_MIGRATO, false)) return
+        val e = p.edit()
+        for ((k, v) in p.all) {
+            if (k != CARBURANTE && !k.startsWith("$CARBURANTE:")) continue
+            val codice = v as? Int
+            val nuova = MOTORE + k.removePrefix(CARBURANTE)
+            if (codice != null && !p.contains(nuova)) e.putString(nuova, if (codice == 2) "d" else "b")
+            e.remove(k)
+        }
+        e.putBoolean(MOTORE_MIGRATO, true).apply()
     }
 
-    fun impostaCarburante(ctx: Context, bt: String?, codice: Int) {
-        val b = bt?.trim().orEmpty()
-        prefs(ctx).edit().putInt(if (b.isEmpty()) CARBURANTE else "$CARBURANTE:$b", codice).apply()
+    /** la scelta dell'utente per questa auto (la sua, altrimenti quella per tutte); null = mai scelto */
+    fun motoreScelto(ctx: Context, bt: String?): String? {
+        migraMotore(ctx)
+        val p = prefs(ctx)
+        return valido(p.getString(chiave(MOTORE, bt), null), true) ?: valido(p.getString(MOTORE, null), true)
+    }
+
+    /** quello che ha detto l'auto (b / d); null = mai ricevuto */
+    fun motoreAuto(ctx: Context, bt: String?): String? = valido(prefs(ctx).getString(chiave(MOTORE_AUTO, bt), null), false)
+
+    /** il motore che vale: utente, altrimenti auto, altrimenti null */
+    fun motore(ctx: Context, bt: String?): String? = motoreScelto(ctx, bt) ?: motoreAuto(ctx, bt)
+
+    fun impostaMotore(ctx: Context, bt: String?, m: String) {
+        migraMotore(ctx)
+        if (valido(m, true) == null) return
+        prefs(ctx).edit().putString(chiave(MOTORE, bt), m).apply()
+    }
+
+    /** engine.info dell'auto: fuelType 6 = diesel, 0..14 = benzina, il resto si ignora. Ritorna il motore preso (null = ignorato) */
+    fun impostaMotoreAuto(ctx: Context, bt: String?, fuelType: Int?): String? {
+        val m = when (fuelType) { null -> return null; 6 -> "d"; in 0..14 -> "b"; else -> return null }
+        if (motoreAuto(ctx, bt) != m) prefs(ctx).edit().putString(chiave(MOTORE_AUTO, bt), m).apply()
+        return m
+    }
+
+    /** codice MIMIT del carburante dei prezzi (Fonti.CARBURANTI): gasolio per il diesel, benzina per tutto il resto */
+    fun carburante(ctx: Context, bt: String?): Int = if (motore(ctx, bt) == "d") 2 else 1
+
+    /**
+     * La scelta dell'utente non va d'accordo con l'auto: (scelta, auto), altrimenti null. Ibrida scelta e auto che
+     * dice benzina vanno d'accordo (l'auto non dice se e' ibrida). Nascosta dopo "Lascia così" finche' l'auto non
+     * dice un altro valore.
+     */
+    fun discordanza(ctx: Context, bt: String?): Pair<String, String>? {
+        val scelta = motoreScelto(ctx, bt) ?: return null
+        val auto = motoreAuto(ctx, bt) ?: return null
+        if ((scelta == "d") == (auto == "d")) return null
+        if (prefs(ctx).getString(chiave(MOTORE_IGNORA, bt), null) == auto) return null
+        return scelta to auto
+    }
+
+    /** "Lascia così": l'avviso torna solo se l'auto dice un altro valore */
+    fun lasciaMotore(ctx: Context, bt: String?) {
+        val auto = motoreAuto(ctx, bt) ?: return
+        prefs(ctx).edit().putString(chiave(MOTORE_IGNORA, bt), auto).apply()
+    }
+
+    /** i tre campi in fondo a /ponte per il riquadro, per l'auto collegata adesso: " motore=d motoreda=a motoreauto=d" */
+    fun campiPonte(ctx: Context): String {
+        val bt = ultima(ctx)
+        val scelto = motoreScelto(ctx, bt)
+        val auto = motoreAuto(ctx, bt)
+        return " motore=${scelto ?: auto ?: "-"} motoreda=${if (scelto != null) "u" else if (auto != null) "a" else "-"} motoreauto=${auto ?: "-"}"
     }
 
     // ---- nome da mostrare ---------------------------------------------------------------------------------------

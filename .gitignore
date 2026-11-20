@@ -10,3 +10,6 @@ plugin/link/libCoreFramework.A.so
 # compilati: vanno nelle Release, non nel codice
 chiavetta/*/lib*.so
 *.apk
+# font dell'HMI MINI (di BMW): solo sulla macchina che compila la privata, mai nel repo
+app/app/src/main/assets/font/
+*.ttf

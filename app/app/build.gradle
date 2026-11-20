@@ -3,6 +3,10 @@ plugins {
     id 'org.jetbrains.kotlin.android'
 }
 
+// -Pprivata: APK privata di DeathWalkeR (versione con "DW", data della build a schermo, font MINI_TA_RG nel riquadro
+// MINI se c'e' in src/main/assets/font/, che non e' nel repo). Senza: la pubblica.
+def privata = project.hasProperty('privata')
+
 android {
     namespace 'it.deathwalker.idriveponte'
     compileSdk 35
@@ -11,8 +15,11 @@ android {
         applicationId "it.deathwalker.idriveponte"
         minSdk 26
         targetSdk 35
-        versionCode 403
-        versionName "2.41"
+        versionCode 404
+        versionName "2.43.1" + (privata ? "DW" : "")
+        // data e ora della build (ora italiana), solo nella privata: a schermo dopo la versione
+        buildConfigField "String", "DATA_BUILD",
+            privata ? '"' + new Date().format('dd/MM/yyyy HH:mm', TimeZone.getTimeZone('Europe/Rome')) + '"' : '""'
     }
 
     buildFeatures {
@@ -63,7 +70,7 @@ android {
 
     applicationVariants.configureEach { variant ->
         variant.outputs.each { output ->
-            output.outputFileName = "${variant.productFlavors[0].ext.file}-${variant.versionName}-${variant.buildType.name}.apk"
+            output.outputFileName = "${variant.productFlavors[0].ext.file}-${variant.versionName}${privata ? '-privata' : ''}-${variant.buildType.name}.apk"
         }
     }
 

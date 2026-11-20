@@ -416,8 +416,9 @@ object Fonti {
      * "oggi" e "domani" del bollettino sono quelli del giorno in cui e' uscito (verso le 15): fino all'uscita del
      * bollettino nuovo, quello di ieri dice "domani" per la giornata di oggi, e per domani non si sa ancora niente
      */
-    fun allertaDelGiorno(oggiBoll: Zone, domaniBoll: Zone?, nome: String, adesso: Long, comune: String, lat: Double, lon: Double): Allerta? =
-        when (giornoBollettino(nome, adesso)) {
+    fun allertaDelGiorno(oggiBoll: Zone, domaniBoll: Zone?, nome: String, adesso: Long, comune: String, lat: Double, lon: Double): Allerta? {
+        registraGiorno(nome, adesso)
+        return when (giornoBollettino(nome, adesso)) {
             0 -> allertaDa(oggiBoll, domaniBoll, comune, lat, lon)
             1 -> {
                 val z = domaniBoll ?: throw BollettinoNonValido("il bollettino di ieri ($nome) non ha la giornata di oggi")
@@ -425,6 +426,20 @@ object Fonti {
             }
             else -> throw BollettinoNonValido("l'ultimo bollettino ($nome) non è né di oggi né di ieri")
         }
+    }
+
+    private var ultimaRigaGiorno = ""
+
+    /** nel registro le due date confrontate (giorno del bollettino e oggi in ora italiana): una riga quando cambia qualcosa */
+    private fun registraGiorno(nome: String, adesso: Long) {
+        val esito = when (giornoBollettino(nome, adesso)) { 0 -> "oggi"; 1 -> "ieri"; else -> "vecchio" }
+        val riga = "$nome/${giornoItalia(adesso)}/$esito"
+        if (riga == ultimaRigaGiorno) return
+        ultimaRigaGiorno = riga
+        val orologio = SimpleDateFormat("dd/MM HH:mm:ss", Locale.ITALY).format(Date(adesso))
+        Registro.scrivi("bollettino $nome: giorno del bollettino ${nome.take(8)}, oggi ${giornoItalia(adesso)} in ora italiana (orologio del telefono $orologio, " +
+            "fuso ${java.util.TimeZone.getDefault().id}) -> $esito")
+    }
 
     fun giornoItalia(ms: Long): String =
         SimpleDateFormat("yyyyMMdd", Locale.ITALY).apply { timeZone = java.util.TimeZone.getTimeZone("Europe/Rome") }.format(Date(ms))

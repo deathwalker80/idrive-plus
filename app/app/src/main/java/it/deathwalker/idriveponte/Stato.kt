@@ -96,11 +96,36 @@ object Stato {
      * (PNG a tavolozza): icona grande, minima/massima, temperatura e cielo. Il plugin la manda al riquadro come dati.
      */
     @Volatile var riquadroPng: ByteArray? = null
+
+    /** come ridisegnare il riquadro a un'altra altezza (la chiede il plugin: /riquadro.png?h=250); null = non si puo' */
+    @Volatile var riquadroDisegna: ((Int) -> ByteArray)? = null
+    private val riquadroAlti = LinkedHashMap<Int, ByteArray>()
+
+    /** un riquadro nuovo a 225: le altre altezze si rifanno alla prima richiesta */
+    fun nuovoRiquadro(png: ByteArray?, disegna: ((Int) -> ByteArray)?) {
+        synchronized(riquadroAlti) {
+            riquadroAlti.clear()
+            riquadroDisegna = disegna
+            riquadroPng = png
+        }
+    }
+
+    /** il riquadro all'altezza h (non 225), disegnato una volta e tenuto (al massimo 4 altezze); null = non c'e' */
+    fun riquadroAlto(h: Int): ByteArray? = synchronized(riquadroAlti) {
+        riquadroAlti[h]?.let { return it }
+        val disegna = riquadroDisegna ?: return null
+        val png = try { disegna(h) } catch (e: Throwable) { return null }
+        if (riquadroAlti.size >= 4) riquadroAlti.remove(riquadroAlti.keys.first())
+        riquadroAlti[h] = png
+        png
+    }
     /**
      * La marca (Marca.attuale: quella dell'auto collegata) per cui sono state disegnate le pagine pronte qui sopra;
      * "" = ancora nessuna. Se l'auto attuale e' di un'altra marca le pagine si buttano (Preparazione.controllaMarca).
      */
     @Volatile var marcaPagine = ""
+    /** i campi del motore in fondo a /ponte (Parco.campiPonte), per l'auto collegata adesso; li aggiorna chi ha un Context */
+    @Volatile var motorePonte = " motore=- motoreda=- motoreauto=-"
     @Volatile var carburantiBreve: Pair<String, String>? = null     // "Benzina 1,975 €" to "Q8 · 1,2 km"
     @Volatile var trafficoBreve: Pair<String, String>? = null       // "3 eventi entro 100 km" to "A12: coda 2 km"
 

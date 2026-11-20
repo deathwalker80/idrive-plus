@@ -248,7 +248,7 @@ class MainActivity : Activity() {
         }
 
         // ---- parco vetture: compare solo quando il telefono ha visto piu' di un'auto
-        schedaParco = scheda(R.drawable.ic_auto, "Le mie auto", "Ognuna col suo nome, carburante e parcheggio") { s ->
+        schedaParco = scheda(R.drawable.ic_auto, "Le mie auto", "Ognuna col suo nome, motore e parcheggio") { s ->
             boxParco = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }.also { s.addView(it) }
             val tasti = rigaTasti(s)
             tasto(tasti, "Aggiungi dal Bluetooth", false) { aggiungiDaBluetooth() }
@@ -389,7 +389,7 @@ class MainActivity : Activity() {
         }
 
         home.addView(TextView(this).apply {
-            text = "${Marca.APP} ${Stato.VERSIONE} · dati: open-meteo.com, MET Norway, ANSA, MIMIT, Autostrade per l'Italia, Protezione Civile"
+            text = conDataBuild("${Marca.APP} ${Stato.VERSIONE}", " · dati: open-meteo.com, MET Norway, ANSA, MIMIT, Autostrade per l'Italia, Protezione Civile")
             setTextColor(TENUE); textSize = 11f; gravity = Gravity.CENTER
             setPadding(0, px(14), 0, 0)
         })
@@ -562,7 +562,9 @@ class MainActivity : Activity() {
      */
     private fun aggiornaHome() {
         val visibili = sezioni.filter { it.visibile() }
-        val firma = visibili.joinToString(",") { it.chiave } + "|" + permessiMancanti
+        // la scelta del motore non va d'accordo con l'auto: la prima auto del parco con l'avviso (di solito quella attuale)
+        val discorde = Parco.elenco(this).firstNotNullOfOrNull { bt -> Parco.discordanza(this, bt)?.let { Triple(bt, it.first, it.second) } }
+        val firma = visibili.joinToString(",") { it.chiave } + "|" + permessiMancanti + "|" + discorde
         if (firma != firmaGriglia) {
             firmaGriglia = firma
             griglia.removeAllViews()
@@ -578,6 +580,27 @@ class MainActivity : Activity() {
                     isClickable = true
                     setOnClickListener { apriSezione("permessi") }
                 }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = px(10) })
+            }
+            if (discorde != null) {
+                val (bt, scelta, auto) = discorde
+                val arancio = Color.rgb(255, 167, 38)
+                val box = LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL
+                    background = tondo(Color.rgb(46, 34, 16), 14, arancio)
+                    setPadding(px(14), px(12), px(14), px(12))
+                }
+                box.addView(TextView(this).apply {
+                    text = Motore.avviso(scelta, auto, Parco.mostra(this@MainActivity, bt))
+                    setTextColor(arancio); textSize = 14f; typeface = Typeface.DEFAULT_BOLD
+                })
+                val tasti = rigaTasti(box)
+                tasto(tasti, lingua("Usa ${Motore.nome(auto)}", "Use ${Motore.nome(auto)}"), true) {
+                    Parco.impostaMotore(this, bt, auto)
+                    aggiornaSchermo()
+                    if (bt == Parco.ultima(this) && Stato.servizioAttivo) PonteService.aggiornaOra(this)
+                }
+                tasto(tasti, lingua("Lascia così", "Keep it"), false) { Parco.lasciaMotore(this, bt); aggiornaSchermo() }
+                griglia.addView(box, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = px(10) })
             }
             val gruppi = gruppiHome.map { (titolo, chiavi) -> titolo to visibili.filter { it.chiave in chiavi } } +
                 listOf("Altro" to visibili.filter { z -> gruppiHome.none { z.chiave in it.second } })
@@ -832,7 +855,7 @@ class MainActivity : Activity() {
             text = Marca.APP; setTextColor(TESTO); textSize = 26f; typeface = Typeface.DEFAULT_BOLD
         })
         testi.addView(TextView(this).apply {
-            text = "Meteo, notizie, carburanti, traffico e stato vettura nell'iDrive · v${Stato.VERSIONE}"
+            text = conDataBuild("Meteo, notizie, carburanti, traffico e stato vettura nell'iDrive · v${Stato.VERSIONE}", "")
             setTextColor(TENUE); textSize = 13f
         })
         riga.addView(testi, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
@@ -885,6 +908,19 @@ class MainActivity : Activity() {
     private fun testo(s: ViewGroup, t: String) = TextView(this).apply {
         text = t; setTextColor(TESTO); textSize = 15f; setLineSpacing(0f, 1.15f)
     }.also { s.addView(it) }
+
+    /** APK privata (-Pprivata): data e ora della build dopo la versione, in grigio quasi trasparente; solo a schermo
+     *  (User-Agent, /ponte e registro restano con la sola versione). Nella pubblica DATA_BUILD e' vuota. */
+    private fun conDataBuild(prima: String, dopo: String): CharSequence {
+        val data = BuildConfig.DATA_BUILD; if (data.isEmpty()) return prima + dopo
+        return android.text.SpannableString("$prima $data$dopo").apply {
+            setSpan(android.text.style.ForegroundColorSpan(0x66B0B0B0), prima.length + 1, prima.length + 1 + data.length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        }
+    }
+
+    /** i testi del motore (2.43.1): italiano sui telefoni in italiano, inglese sugli altri, come la notifica del
+     *  servizio */
+    private fun lingua(italiano: String, inglese: String) = Motore.lingua(italiano, inglese)
 
     private fun piccolo(s: ViewGroup, t: String) = TextView(this).apply {
         text = t; setTextColor(TENUE); textSize = 13f; setPadding(0, px(4), 0, 0)
@@ -1111,12 +1147,12 @@ class MainActivity : Activity() {
     }
 
     /** l'elenco delle auto con Modifica e Togli, sempre nello stesso ordine; si ridisegna solo quando cambia qualcosa.
-     *  Con una sola auto la scheda non c'e': nome e carburante si cambiano da Modifica nella riga Auto */
+     *  Con una sola auto la scheda non c'e': nome e motore si cambiano da Modifica nella riga Auto */
     private fun disegnaParco() {
         val auto = Parco.elenco(this)
         schedaParco.visibility = if (auto.size > 1) View.VISIBLE else View.GONE
         val attuale = Parco.ultima(this)
-        val firma = auto.joinToString("|") { "$it/${Parco.mostra(this, it)}/${Parco.carburante(this, it)}/${Parco.vista(this, it)}" } + "/$attuale"
+        val firma = auto.joinToString("|") { "$it/${Parco.mostra(this, it)}/${Parco.motore(this, it)}/${Parco.vista(this, it)}" } + "/$attuale"
         if (auto.size < 2 || (firma == firmaParco && boxParco.childCount > 0)) return
         firmaParco = firma
         boxParco.removeAllViews()
@@ -1127,7 +1163,7 @@ class MainActivity : Activity() {
             val vista = Parco.vista(this, bt)
             piccolo(boxParco, listOfNotNull(
                 if (nome != bt) bt else null,
-                Fonti.CARBURANTI[Parco.carburante(this, bt)],
+                Parco.motore(this, bt)?.let { Motore.nome(it) },
                 if (bt == attuale) "in uso adesso" else null,
                 if (vista > 0) "ultimo collegamento ${ora.format(Date(vista))}" else null
             ).joinToString(" · "))
@@ -1613,8 +1649,8 @@ class MainActivity : Activity() {
         d.window?.setLayout(minOf(resources.displayMetrics.widthPixels - px(32), px(440)), WRAP_CONTENT)
     }
 
-    /** nome (solo da mostrare) e carburante di un'auto del parco (solo auto gia' collegate almeno una volta) */
-    private fun modificaAuto(bt: String) {
+    /** nome (solo da mostrare) e motore di un'auto del parco (solo auto gia' collegate almeno una volta) */
+    internal fun modificaAuto(bt: String) {
         val (d, s) = finestra(R.drawable.ic_auto, Parco.mostra(this, bt))
         etichetta(s, "Nome nell'app")
         val nome = campo(s, Parco.scelto(this, bt)).apply {
@@ -1624,22 +1660,35 @@ class MainActivity : Activity() {
         }
         piccolo(s, "Al posto di \"$bt\". Lascia vuoto per tornare al nome Bluetooth. " +
             "Cambia solo ciò che vedi nell'app: l'auto si riconosce sempre dal Bluetooth.")
-        etichetta(s, "Carburante (distributori nell'iDrive)")
-        var carburante = Parco.carburante(this, bt)
-        val chips = HashMap<Int, TextView>()
+        // motore: la scelta dell'utente vince; se non ha mai scelto e' acceso quello che ha detto l'auto
+        etichetta(s, lingua("Motore", "Engine"))
+        val auto = Parco.motoreAuto(this, bt)
+        val prima = Parco.motoreScelto(this, bt)
+        var motore = prima
+        val chips = LinkedHashMap<String, TextView>()
         val r = rigaChip(s)
-        for ((codice, n) in Fonti.CARBURANTI) chips[codice] = chip(r, n) {
-            carburante = codice
-            chips.forEach { (k, v) -> scegli(v, k == carburante) }
+        fun accendi() = chips.forEach { (k, v) ->
+            val dallAuto = motore == null && k == auto
+            v.text = Motore.nome(k) + if (dallAuto) "\n" + lingua("(dall'auto)", "(from the car)") else ""
+            scegli(v, k == (motore ?: auto))
         }
-        chips.forEach { (k, v) -> scegli(v, k == carburante) }
+        for (m in Motore.TUTTI) chips[m] = chip(r, Motore.nome(m)) { motore = m; accendi() }
+        accendi()
+        piccolo(s, Motore.rilevato(auto))
+        Parco.discordanza(this, bt)?.let { (scelta, a) ->
+            TextView(this).apply {
+                text = Motore.avviso(scelta, a, Parco.mostra(this@MainActivity, bt))
+                setTextColor(Color.rgb(255, 167, 38)); textSize = 13f; setPadding(0, px(6), 0, 0)
+            }.also { s.addView(it) }
+        }
         val salva = {
-            val prima = Parco.carburante(this, bt)
             Parco.imposta(this, bt, nome.text.toString())
-            Parco.impostaCarburante(this, bt, carburante)
+            val scelto = motore
+            if (scelto != null && scelto != prima) Parco.impostaMotore(this, bt, scelto)
             d.dismiss()
+            firmaGriglia = ""
             aggiornaSchermo()
-            if (carburante != prima && bt == Parco.ultima(this) && Stato.servizioAttivo) PonteService.aggiornaOra(this)
+            if (scelto != prima && bt == Parco.ultima(this) && Stato.servizioAttivo) PonteService.aggiornaOra(this)
         }
         nome.setOnEditorActionListener { _, azione, _ -> if (azione == EditorInfo.IME_ACTION_DONE) { salva(); true } else false }
         val tasti = rigaTasti(s)
@@ -1650,7 +1699,7 @@ class MainActivity : Activity() {
 
     private fun togliAuto(bt: String) {
         val (d, s) = finestra(R.drawable.ic_auto, "Togliere ${Parco.mostra(this, bt)}?")
-        testo(s, "Si cancellano nome, carburante, parcheggio, storico dei viaggi e rifornimenti di questa auto. " +
+        testo(s, "Si cancellano nome, motore, parcheggio, storico dei viaggi e rifornimenti di questa auto. " +
             "Se il telefono si ricollega al suo Bluetooth ($bt), torna nell'elenco da sola.").setPadding(0, px(8), 0, 0)
         val tasti = rigaTasti(s)
         tasto(tasti, "Togli", true) { Parco.togli(this, bt); d.dismiss(); aggiornaSchermo() }

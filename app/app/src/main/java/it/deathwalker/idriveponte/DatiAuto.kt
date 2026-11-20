@@ -27,6 +27,8 @@ object DatiAuto {
         "sensors.doors", "sensors.trunk", "sensors.lid", "controls.sunroof",
         "controls.windowDriverFront", "controls.windowPassengerFront",
         "controls.windowDriverRear", "controls.windowPassengerRear",
+        // il motore dell'auto, mandato dal plugin del riquadro una volta per collegamento se /ponte dice motoreauto=-
+        "engine.info",
     )
     private const val MAX_VALORE = 400
 
@@ -55,6 +57,17 @@ object DatiAuto {
         grezzi = grezzi + (nome to valore)
         ultimoDato = System.currentTimeMillis()
         return true
+    }
+
+    /** fuelType di engine.info ({"info":{"fuelType":6}}); null se manca o non e' un numero intero */
+    fun fuelType(valore: String?): Int? {
+        if (valore == null) return null
+        return try {
+            val v = JSONObject(valore).optJSONObject("info")?.opt("fuelType")
+            if (v is Int) v else if (v is Long && v in 0L..255L) v.toInt() else null
+        } catch (e: Exception) {
+            null
+        }
     }
 
     // ---- porte, finestrini, tetto, portellone e cofano ------------------------------------------------------------

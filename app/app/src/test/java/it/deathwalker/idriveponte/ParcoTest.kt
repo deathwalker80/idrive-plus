@@ -58,7 +58,7 @@ class ParcoTest {
         assertEquals(listOf("BMW 67890", "MINI28359"), Parco.elenco(ctx))
         assertEquals("BMW 67890", Parco.ultima(ctx))
         assertEquals(2, Parco.carburante(ctx, "MINI28359"))          // eredita quella di prima
-        Parco.impostaCarburante(ctx, "MINI28359", 1)
+        Parco.impostaMotore(ctx, "MINI28359", "b")
         assertEquals(1, Parco.carburante(ctx, "MINI28359"))
         assertEquals(2, Parco.carburante(ctx, "BMW 67890"))
 

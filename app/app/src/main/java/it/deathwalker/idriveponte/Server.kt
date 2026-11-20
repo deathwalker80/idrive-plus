@@ -10,7 +10,10 @@ import java.util.concurrent.Executors
 /**
  * Piccolo server HTTP sul telefono, porta 8765: i plugin dell'iDrive chiedono qui le pagine pronte.
  *   GET /ponte            -> "IDRIVEPONTE <versione> meteo=<epoch> notizie=<epoch> n=<numero> locali=<epoch>
- *                             carburanti=<epoch> traffico=<epoch> auto=<epoch> vettura=<epoch> avvio=<secondi> meteogiorni=<epoch>"
+ *                             carburanti=<epoch> traffico=<epoch> auto=<epoch> vettura=<epoch> avvio=<secondi> meteogiorni=<epoch>
+ *                             ... carburantisel=<epoch> motore=<d|b|i|-> motoreda=<u|a|-> motoreauto=<d|b|->" (il motore
+ *                             dell'auto collegata, per il riquadro; motoreauto=- chiede al plugin di mandare engine.info)
+ *   GET /log              -> il registro dell'app (Registro): le ultime 200 righe, la piu' vecchia in cima
  *   GET /meteo.png, /carburanti.png, /traffico.png, /auto.png -> pagine 1280x480 (auto = riepilogo dello stato auto,
  *                            per il plugin Auto v8; meteo per il plugin Meteo fino alla v11)
  *   GET /locali/...       -> come le notizie qui sotto, per le notizie locali
@@ -29,6 +32,12 @@ import java.util.concurrent.Executors
 class Server(private val quandoChiede: () -> Unit) {
 
     companion object {
+        /** altezza del riquadro chiesta dal plugin (?h=NNN): 225..300, altrimenti 225 */
+        internal fun altezzaRiquadro(query: String): Int {
+            val v = query.split('&').firstOrNull { it.startsWith("h=") }?.substringAfter("h=")?.toIntOrNull() ?: return 225
+            return if (v in 225..300) v else 225
+        }
+
         /** caratteri che stanno in una riga della lista accanto alla miniatura (ora compresa), misurati in auto */
         const val RIGA_MAX = 62
 
@@ -111,7 +120,7 @@ class Server(private val quandoChiede: () -> Unit) {
 
     /** la sezione di Preparazione a cui appartiene la pagina chiesta (null: /ponte, che non e' una pagina) */
     private fun sezioneDi(percorso: String): String? = when {
-        percorso == "/ponte" -> null
+        percorso == "/ponte" || percorso == "/log" -> null
         percorso == "/meteo.png" || percorso == "/riquadro.txt" || percorso == "/riquadro.png" || percorso.startsWith("/meteogiorni/") -> "Meteo"
         percorso == "/carburanti.png" || percorso.startsWith("/carburantisel/") -> "Carburanti"
         percorso == "/traffico.png" -> "Traffico"
@@ -131,7 +140,8 @@ class Server(private val quandoChiede: () -> Unit) {
                 ("IDRIVEPONTE ${Stato.VERSIONE} meteo=${Stato.meteo.epoch} notizie=${Stato.notizie.epoch} n=${Stato.notizie.notizie.size} " +
                     "locali=${Stato.locali.epoch} carburanti=${Stato.carburanti.epoch} traffico=${Stato.traffico.epoch} " +
                     "auto=${Stato.auto.epoch} vettura=${Stato.vettura.epoch} avvio=${Stato.avvio} meteogiorni=${Stato.meteoGiorni.epoch} " +
-                    "notiziesel=${Stato.notizieScelta.epoch} localisel=${Stato.localiScelta.epoch} carburantisel=${Stato.carburantiScelta.epoch}\n").toByteArray()
+                    "notiziesel=${Stato.notizieScelta.epoch} localisel=${Stato.localiScelta.epoch} carburantisel=${Stato.carburantiScelta.epoch}" +
+                    "${Stato.motorePonte}\n").toByteArray()
             )
             // riquadro vivo della casella ConnectedDrive / MINI Connected (plugin Riquadro, prova da banco): nome
             // dell'icona (assets/meteo), riga in alto e riga in basso, corte, in ISO-8859-1
@@ -143,7 +153,9 @@ class Server(private val quandoChiede: () -> Unit) {
             }
             // riquadro vivo: il meteo gia' composto in un'immagine 360x225 (plugin PlusTile da plustile11)
             percorso == "/riquadro.png" -> {
-                val png = Stato.riquadroPng
+                // il plugin MINI chiede ?h=250; senza parametro (plugin BMW) resta la 225
+                val h = altezzaRiquadro(query)
+                val png = if (h == 225 || Stato.riquadroDisegna == null) Stato.riquadroPng else Stato.riquadroAlto(h)
                 if (png == null) rispondi(out, 503, "text/plain", "riquadro in preparazione\n".toByteArray())
                 else rispondi(out, 200, "image/png", png)
             }
@@ -152,6 +164,8 @@ class Server(private val quandoChiede: () -> Unit) {
                 if (png == null) rispondi(out, 503, "text/plain", "${pagina.nome} in preparazione\n".toByteArray())
                 else rispondi(out, 200, "image/png", png)
             }
+            // il registro dell'app, da leggere col browser sul Wi-Fi dell'auto o di casa
+            percorso == "/log" -> rispondi(out, 200, "text/plain; charset=utf-8", Registro.testo().toByteArray())
             percorso == "/auto" -> {
                 if (DatiAuto.ricevi(query)) {
                     datiAuto(DatiAuto.grezzi)

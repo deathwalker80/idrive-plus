@@ -92,8 +92,8 @@ class Disegno(private val ctx: Context) {
      * in basso a destra, temperatura di adesso e cielo in basso a sinistra. Sempre PNG a tavolozza: e' il formato
      * dell'immagine di prova che il riquadro ha disegnato sul banco quando e' arrivata come dati.
      */
-    fun riquadroMeteo(m: Meteo, icona: String, cielo: String): ByteArray {
-        if (casellaMini()) return riquadroMeteoMini(m, icona, cielo)
+    fun riquadroMeteo(m: Meteo, icona: String, cielo: String, h: Int = 225): ByteArray {
+        if (casellaMini()) return riquadroMeteoMini(m, icona, cielo, h)
         val w = 360
         val h = 225
         val b = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
@@ -142,19 +142,20 @@ class Disegno(private val ctx: Context) {
      * Il plugin mette l'immagine (360x225) a x 470, y 177 dello schermo, scalata a 320x200 (emulatore, giro 368):
      * il centro del cerchio (x 640 dello schermo) cade a x 191 dell'immagine, non al suo centro.
      */
-    private fun riquadroMeteoMini(m: Meteo, icona: String, cielo: String): ByteArray {
+    private fun riquadroMeteoMini(m: Meteo, icona: String, cielo: String, h: Int): ByteArray {
         val w = 360
-        val h = 225
         val cx = 191f
         val b = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
         val c = Canvas(b)
-        val lato = 118f
+        val lato = (h - 75).toFloat()
+        // 2.42: l'altezza la chiede il plugin (225..300): icona h-75, massima/minima a h-41, citta' a h-7
+        val font = fontRiquadroMini
         disegnaIcona(c, icona, cx - lato / 2f, 0f, lato)
         val massima = m.max.toIntOrNull() ?: m.temp
         val minima = m.min.toIntOrNull() ?: m.temp
         val pTemp = TextPaint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG).apply {
             textSize = 50f
-            typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
+            typeface = font ?: Typeface.create("sans-serif-light", Typeface.NORMAL)
             color = BIANCO
             textAlign = Paint.Align.LEFT
             setShadowLayer(3f, 0f, 1f, OMBRA)
@@ -165,12 +166,13 @@ class Disegno(private val ctx: Context) {
         val larghezzaTemp = pTemp.measureText(testoTemp)
         val stacco = 8f
         val x0 = cx - (larghezzaTemp + stacco + pUnita.measureText(unita)) / 2f
-        val baseTemp = 166f
+        val baseTemp = (h - 41).toFloat()
         c.drawText(testoTemp, x0, baseTemp, pTemp)
         c.drawText(unita, x0 + larghezzaTemp + stacco, baseTemp, pUnita)
         val pPosto = pennello(22f, false, TENUE, Paint.Align.CENTER)
+        if (font != null) pPosto.typeface = font
         val posto = m.citta.ifBlank { cielo }
-        if (posto.isNotBlank()) c.drawText(ellissi(posto, pPosto, 300f), cx, 204f, pPosto)
+        if (posto.isNotBlank()) c.drawText(ellissi(posto, pPosto, 300f), cx, (h - 7).toFloat(), pPosto)
         val out = try { PngLeggero.codifica(b) } catch (e: Throwable) {
             val pieno = ByteArrayOutputStream()
             b.compress(Bitmap.CompressFormat.PNG, 100, pieno)
@@ -178,6 +180,18 @@ class Disegno(private val ctx: Context) {
         }
         b.recycle()
         return out
+    }
+
+    /**
+     * 2.42: il font dell'HMI MINI (di BMW) per le scritte del riquadro MINI, solo nell'APK privata
+     * (assets/font/MINI_TA_RG.ttf, mai nel repo ne' nelle release); null = i font di Android. Si crea una volta sola.
+     */
+    private val fontRiquadroMini: Typeface? by lazy {
+        try {
+            if (ctx.assets.list("font")?.contains("MINI_TA_RG.ttf") == true) Typeface.createFromAsset(ctx.assets, "font/MINI_TA_RG.ttf") else null
+        } catch (e: Throwable) {
+            null
+        }
     }
 
     private fun pennello(dim: Float, bold: Boolean, colore: Int, allinea: Paint.Align = Paint.Align.LEFT): TextPaint =

@@ -84,6 +84,7 @@ class PreparaJob : JobService() {
         Thread({
             try {
                 val inizio = System.currentTimeMillis()
+                Registro.apri(this)
                 Cache.carica(this)
                 Preparazione.aggiorna(this, Disegno(this), false) { !fermato && !Stato.servizioAttivo }
                 Cache.salva(this)

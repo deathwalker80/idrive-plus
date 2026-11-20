@@ -13,6 +13,7 @@ object Preparazione {
 
     private var allerta: Allerta? = null
     private var allertaLetta = 0L
+    private var allertaNelRegistro = ""
     private var latCarburanti = 0.0
     private var lonCarburanti = 0.0
     private var tipoCarburanti = 0
@@ -62,7 +63,7 @@ object Preparazione {
         for (p in listOf(Stato.meteo, Stato.carburanti, Stato.traffico, Stato.auto)) p.svuota(perche)
         for (e in listOf(Stato.notizie, Stato.locali, Stato.vettura, Stato.meteoGiorni, Stato.notizieScelta,
             Stato.localiScelta, Stato.carburantiScelta)) e.svuota(perche)
-        Stato.riquadroPng = null
+        Stato.nuovoRiquadro(null, null)
         tentativi.clear()
         Cache.svuota(ctx)
         return true
@@ -115,6 +116,7 @@ object Preparazione {
                 Stato.allerta = "ERRORE nel leggere il bollettino: ${e.message ?: e.javaClass.simpleName}"
                 allertaLetta = System.currentTimeMillis() - ogniAllerta + 10 * MIN      // si riprova tra 10 minuti
             }
+            if (Stato.allerta != allertaNelRegistro) { allertaNelRegistro = Stato.allerta; Registro.scrivi("allerta: ${Stato.allerta}") }
             Stato.meteo.ultimo = 0L                                  // ridisegna il meteo con l'allerta nuova
         }
 
@@ -139,9 +141,14 @@ object Preparazione {
                 Stato.meteoBreve = Stato.MeteoBreve(m.citta, m.temp, Dati.cielo(m.codice),
                     Dati.iconaMeteo(m.codice, m.giorno, ventoForte(m)))
                 // riquadro vivo: se il disegno fallisce il plugin torna all'icona con le due righe di testo
-                Stato.riquadroPng = try {
-                    disegno.riquadroMeteo(m, Dati.iconaMeteo(m.codice, m.giorno, ventoForte(m)), cieloRiquadro(Dati.cielo(m.codice)))
-                } catch (e: Throwable) { null }
+                val iconaRiquadro = Dati.iconaMeteo(m.codice, m.giorno, ventoForte(m))
+                val cieloDelRiquadro = cieloRiquadro(Dati.cielo(m.codice))
+                val mini = disegno.casellaMini()
+                Stato.nuovoRiquadro(
+                    try { disegno.riquadroMeteo(m, iconaRiquadro, cieloDelRiquadro) } catch (e: Throwable) { null },
+                    // le altre altezze solo per la casella MINI: la BMW resta sempre 360x225
+                    if (mini) { h -> disegno.riquadroMeteo(m, iconaRiquadro, cieloDelRiquadro, h) } else null
+                )
                 Stato.meteo.esito = "OK alle ${ora()} - ${m.citta} ${m.temp}° (${Stato.fonteCitta}, ${m.fonte})"
             } catch (e: Exception) {
                 Stato.meteo.esito = "ERRORE alle ${ora()}: ${e.message ?: e.javaClass.simpleName}"

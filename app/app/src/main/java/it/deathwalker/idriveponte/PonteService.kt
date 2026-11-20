@@ -74,13 +74,18 @@ class PonteService : Service() {
         if (!attivo) {
             attivo = true
             Stato.servizioAttivo = true
+            Registro.apri(this)
+            Registro.scrivi("servizio acceso: ${Marca.APP} ${Stato.VERSIONE}, da ${Stato.avviatoDa}")
             // le ultime pagine salvate: l'iDrive le ha subito, intanto si scaricano quelle nuove
             Cache.carica(this)
             // i dati dell'auto arrivano dal plugin Meteo dell'iDrive e vanno nel viaggio dell'auto attuale
             DatiAuto.azzera()
             Stato.sezioniChieste.clear()
+            Stato.motorePonte = Parco.campiPonte(this)
             server = Server { synchronized(sveglia) { sveglia.notifyAll() } }.also {
                 it.datiAuto = { g ->
+                    // il motore detto dall'auto (engine.info, una volta per collegamento): vale se l'utente non ha scelto
+                    motoreDallAuto(g["engine.info"])
                     // un rifornimento appena riconosciuto: dove e a che prezzo (rete, fuori dal thread del server)
                     Viaggio.aggiorna(this, Parco.ultima(this), g)?.let { r ->
                         if (r.lat == null && synchronized(completando) { completando.add(r.quando) })
@@ -118,6 +123,7 @@ class PonteService : Service() {
         while (attivo) {
             // un'auto di un'altra marca: le pagine pronte si buttano subito, si ridisegnano ai giri dopo
             try { Preparazione.controllaMarca(this) } catch (e: Exception) { }
+            Stato.motorePonte = Parco.campiPonte(this)
             val wifi = Rete.ipWifiAuto()
             Stato.wifiAuto = wifi
             val adesso = System.currentTimeMillis()
@@ -218,6 +224,19 @@ class PonteService : Service() {
     }
 
     private fun oraAdesso(): String = Preparazione.ora()
+
+    private var ultimoEngineInfo = ""
+
+    /** engine.info appena arrivato dal plugin: si salva per l'auto collegata; i prezzi si rifanno da soli al giro dopo */
+    private fun motoreDallAuto(valore: String?) {
+        if (valore == null || valore == ultimoEngineInfo) return
+        ultimoEngineInfo = valore
+        val tipo = DatiAuto.fuelType(valore)
+        val m = Parco.impostaMotoreAuto(this, Parco.ultima(this), tipo) ?: return
+        Stato.motorePonte = Parco.campiPonte(this)
+        Registro.scrivi("motore dall'auto: $m (fuelType $tipo)")
+        synchronized(sveglia) { sveglia.notifyAll() }
+    }
 
     /** testo della notifica: italiano sui telefoni in italiano, inglese sugli altri */
     private fun testo(italiano: String, inglese: String): String =
