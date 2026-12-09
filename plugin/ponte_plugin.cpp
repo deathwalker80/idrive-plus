@@ -22,6 +22,9 @@
 //     Tiene anche i dati dell'auto. Righe e pagine da /meteogiorni/..., epoch "meteogiorni=".
 // v13: allo stesso modo Notizie e Notizie locali (in primo piano: righe disegnate a destra, la notizia scelta grande a
 //     sinistra; /notiziesel/, /localisel/) e Carburanti (sei schede, premendo la scheda del distributore; /carburantisel/).
+// v14 (prova): Meteo e Carburanti hanno un'anteprima del menu disegnata apposta per il pannello a destra
+//     (raImageModel 72 nello stato 101, che il raPreviewModel indica al posto della pagina intera); per la prova
+//     l'immagine e' anteprima.png nella cartella del plugin, caricata all'avvio.
 // Lo stesso sorgente produce sei plugin:
 //   pagina singola : -DPLUGIN_METEO (libMeteo.so), -DPLUGIN_CARBURANTI (libCarburanti.so), -DPLUGIN_TRAFFICO (libTraffico.so)
 //   elenco         : -DPLUGIN_NOTIZIE (libNotizie.so), -DPLUGIN_LOCALI (libLocali.so, percorsi /locali/...),
@@ -68,6 +71,7 @@
 #define CHIAVE_EPOCH "meteogiorni="
 #define MAX_RIGHE 6
 #define SCHEDA_LATERALE 1
+#define ANTEPRIMA_MENU 1
 #elif defined(PLUGIN_CARBURANTI)
 // v13: sei distributori da scegliere con la manopola, premendo la scheda con tutti i prezzi
 #define PLUGIN_ELENCO 1
@@ -77,6 +81,7 @@
 #define CHIAVE_EPOCH "carburantisel="
 #define MAX_RIGHE 6
 #define SCHEDA_LATERALE 1
+#define ANTEPRIMA_MENU 1
 #elif defined(PLUGIN_TRAFFICO)
 #define PLUGIN_PAGINA 1
 #define NOME_PLUGIN "Traffico"
@@ -115,7 +120,10 @@
 #ifndef RITARDO_AVVIO
 #define RITARDO_AVVIO 0                    // secondi in piu' prima del primo giro di rete (partenze sfalsate)
 #endif
-#define VERSIONE_PLUGIN "v13"
+#ifndef ANTEPRIMA_MENU
+#define ANTEPRIMA_MENU 0                   // v14: anteprima del menu disegnata apposta (raImageModel 72)
+#endif
+#define VERSIONE_PLUGIN "v14"
 
 typedef unsigned int  u32;
 typedef unsigned short u16;
@@ -253,6 +261,9 @@ const u32 kModelloTitolo0 = 41;    // 41..48 raDataModel  (testo dei pulsanti)
 const u32 kModelloPagina0 = 51;    // 51..58 raImageModel (notizia aperta)
 const u32 kModelloMini0   = 61;    // 61..68 raImageModel (miniatura del pulsante)
 const u32 kModelloAnteprima = 71;  // raImageModel della scheda accanto alla lista
+#if ANTEPRIMA_MENU
+const u32 kModelloAnteprimaMenu = 72;   // raImageModel dell'anteprima nel pannello a destra del menu (stato 101)
+#endif
 #if SCHEDA_LATERALE
 const u32 kAzioneScelta0  = 20;    // 20..27 raAction: selectAction delle righe (riga selezionata)
 #endif
@@ -1101,6 +1112,18 @@ void schermataAttesa() {
 #endif
 }
 
+#if ANTEPRIMA_MENU
+// v14 (prova): l'anteprima del menu (pannello a destra) dal file anteprima.png della cartella del plugin
+void caricaAnteprimaMenu() {
+    void* am = bloccoDaFile("anteprima.png");
+    if (!am) { scriviLog("anteprima menu: anteprima.png mancante"); return; }
+    u32 n; memcpy(&n, am, 4);
+    mostraImmagine(kModelloAnteprimaMenu, (const unsigned char*)am + 4, n);
+    free(am);
+    scriviLog("anteprima menu: %u byte", n);
+}
+#endif
+
 // ---- riga selezionata nella lista (selectAction -> raAction 20..27) ----------------------------------------
 #if defined(PLUGIN_ELENCO)
 bool rigaScelta(void* oggetto, const bmw::Parcel&) {
@@ -1128,6 +1151,9 @@ bool appOnInit(bmw::PluginApp* self) {
     preparaCaselle();
     schermataAttesa();
     svuotaCaselle();
+#if ANTEPRIMA_MENU
+    caricaAnteprimaMenu();
+#endif
     avviaGiro(self);
     int tid = 0;
     int r = pthread_create(&tid, 0, &threadRete, 0);
