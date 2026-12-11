@@ -13,3 +13,6 @@ int pthread_create(int* t,const void* a,void* (*f)(void*),void* x){return 0;}
 int usleep(unsigned u){return 0;} int fcntl(int f,int c,...){return 0;} void* popen(const char* c,const char* m){return 0;}
 int pclose(void* f){return 0;} char* fgets(char* b,int n,void* f){return 0;} char* strstr(const char* a,const char* b){return 0;}
 void* realloc(void* p,unsigned n){return 0;}
+/* v14: arp avviato direttamente */
+int pipe(int* f){return 0;} int spawn(const char* p,int n,const int* m,const void* i,char* const* a,char* const* e){return 0;}
+int waitpid(int p,int* s,int o){return 0;} int kill(int p,int s){return 0;} char** environ;

@@ -116,6 +116,7 @@
 #define RITARDO_AVVIO 0                    // secondi in piu' prima del primo giro di rete (partenze sfalsate)
 #endif
 #define VERSIONE_PLUGIN "v13"
+#define BUILD_PLUGIN "09/12 a: arp avviato senza sh e senza LD_PRELOAD (spawn + pipe); senza telefono sul Wi-Fi arp ogni 60 s"   // il numero di versione lo decide il proprietario
 
 typedef unsigned int  u32;
 typedef unsigned short u16;
@@ -153,9 +154,13 @@ int   usleep(unsigned);
 int*  __get_errno_ptr(void);
 int   pthread_create(int*, const void*, void* (*)(void*), void*);
 int   fcntl(int, int, ...);
-void* popen(const char*, const char*);
-int   pclose(void*);
 char* fgets(char*, int, void*);
+// v14: arp avviato direttamente (spawn di QNX, niente popen/sh), uscita letta da una pipe
+int   pipe(int*);
+int   spawn(const char*, int, const int*, const void*, char* const*, char* const*);
+int   waitpid(int, int*, int);
+int   kill(int, int);
+extern char** environ;
 // libsocket.so.3 (gia' caricata nell'HMI: libAppFramework.A.so ne dipende)
 int   socket(int, int, int);
 int   connect(int, const void*, u32);
@@ -606,18 +611,72 @@ void aggiungiCandidato(u32 ip) {
     if (g_nCandidati < 8) g_candidati[g_nCandidati++] = ip;
 }
 
-void candidatiDaArp() {
-    void* f = popen("PATH=/sbin:/usr/sbin:/bin:/usr/bin:/proc/boot:$PATH arp -an 2>/dev/null", "r");
-    if (!f) { scriviLog("arp: popen non riuscito (errno %d)", erroreAttuale()); return; }
-    char riga[160];
-    while (fgets(riga, sizeof(riga), f)) {
-        if (strstr(riga, "incomplete")) continue;
-        const char* p = strstr(riga, "(");
-        if (!p) continue;
-        u32 ip = leggiIp(p + 1);
-        if (ip && ipWifi(ip)) aggiungiCandidato(ip);
+// v14: arp avviato DIRETTAMENTE con spawn() di QNX, senza popen e senza sh, con l'ambiente dell'HMI meno
+// LD_PRELOAD: i figli lo ereditavano dall'HMI (pid 225330) e caricavano la grafica (libKD, libEGL, libGLESv2) anche
+// in sh e arp, con "[libKD] pid = N:sh ERROR /lib/libKD.so.1: Unresolved symbols" nel log di sistema a ogni lettura
+// (F60, 09/12/2026). stdout di arp -> pipe; stdin e stderr chiusi; solo questi descrittori passano al figlio
+// (fd_map), non quelli dell'HMI. arp che non finisce entro 3 s: SIGKILL. Il figlio si raccoglie sempre (waitpid).
+#if defined(PROVA_HOST)
+const char* const kArp[] = { "/tmp/idriveponte-arp" };                 // prova sul PC: un finto arp
+#else
+const char* const kArp[] = { "/usr/sbin/arp", "/sbin/arp", "/usr/bin/arp", "/bin/arp", "/proc/boot/arp" };
+#endif
+enum { kNumArp = sizeof(kArp) / sizeof(kArp[0]), kFdChiuso = -1, kSigKill = 9, kXOk = 1 };
+const char* g_arp = 0;               // il primo che esiste, cercato una volta
+
+// ritorna quante righe ha letto, -1 se arp non e' partito
+int candidatiDaArp() {
+    if (!g_arp) {
+        for (u32 i = 0; i < kNumArp && !g_arp; ++i) if (access(kArp[i], kXOk) == 0) g_arp = kArp[i];
+        if (!g_arp) { scriviLog("arp: non trovato in /usr/sbin /sbin /usr/bin /bin /proc/boot"); return -1; }
+        scriviLog("arp: %s, avviato direttamente senza LD_PRELOAD", g_arp);
     }
-    pclose(f);
+    // ambiente: quello dell'HMI senza LD_PRELOAD (al massimo 63 variabili)
+    char* amb[64];
+    u32 na = 0;
+    for (char** e = environ; e && *e && na < 63; ++e) if (strncmp(*e, "LD_PRELOAD=", 11) != 0) amb[na++] = *e;
+    amb[na] = 0;
+    int tubo[2];
+    if (pipe(tubo) != 0) { scriviLog("arp: pipe non riuscita (errno %d)", erroreAttuale()); return -1; }
+    const int mappa[3] = { kFdChiuso, tubo[1], kFdChiuso };     // figlio: 0 chiuso, 1 = la pipe, 2 chiuso
+    static unsigned long eredita[64];                            // struct inheritance tutta a zero: niente da cambiare
+    memset(eredita, 0, sizeof(eredita));
+    char a0[] = "arp", a1[] = "-an";
+    char* argv[] = { a0, a1, 0 };
+    int pid = spawn(g_arp, 3, mappa, eredita, argv, amb);
+    close(tubo[1]);
+    if (pid <= 0) { scriviLog("arp: spawn non riuscito (errno %d)", erroreAttuale()); close(tubo[0]); return -1; }
+    impostaBloccante(tubo[0], false);
+    char buf[2048];
+    u32 n = 0;
+    bool fine = false;
+    for (int giro = 0; giro < 300 && !fine; ++giro) {            // 300 x 10 ms = 3 s al massimo
+        ssize_t_q r = read(tubo[0], buf + n, sizeof(buf) - 1 - n);
+        if (r > 0) { n += (u32)r; if (n >= sizeof(buf) - 1) fine = true; continue; }
+        if (r == 0) { fine = true; break; }                       // arp ha chiuso: finito
+        usleep(10000);
+    }
+    close(tubo[0]);
+    if (!fine) { kill(pid, kSigKill); scriviLog("arp: nessuna fine in 3 s, fermato"); }
+    int stato = 0;
+    waitpid(pid, &stato, 0);
+    buf[n] = 0;
+    int righe = 0;
+    for (char* riga = buf; *riga; ) {
+        char* a_capo = riga;
+        while (*a_capo && *a_capo != '\n') ++a_capo;
+        bool ultima = *a_capo == 0;
+        *a_capo = 0;
+        ++righe;
+        if (!strstr(riga, "incomplete")) {
+            const char* p = strstr(riga, "(");
+            u32 ip = p ? leggiIp(p + 1) : 0;
+            if (ip && ipWifi(ip)) aggiungiCandidato(ip);
+        }
+        if (ultima) break;
+        riga = a_capo + 1;
+    }
+    return righe;
 }
 
 // scansione di 172.16.224.2-254 sulla porta dell'app, 32 indirizzi per volta, connect non bloccanti
@@ -657,9 +716,10 @@ const char* const kTurno = "/tmp/idriveponte.turno";
 const char* const kRete  = "/dev/shmem/idriveponte.rete";
 const char* const kTurno = "/dev/shmem/idriveponte.turno";
 #endif
-const u32 kOgniArp       = 15;      // la tabella ARP (popen di sh + arp) la legge un plugin solo, al massimo ogni 15 s
+const u32 kOgniArp       = 15;      // la tabella ARP (arp avviato da un plugin solo) al massimo ogni 15 s...
+const u32 kOgniArpVuota  = 60;      // ...v14: ogni 60 s quando l'ultima lettura non aveva telefoni sul Wi-Fi dell'auto
 const u32 kOgniScansione = 300;     // la scansione di 172.16.224.x al massimo ogni 5 minuti, per tutti i plugin
-struct Rete { u32 ip, trovato, arp, scansione; };
+struct Rete { u32 ip, trovato, arp, scansione, vuota; };   // v14: vuota = 1 se l'ultimo arp non aveva telefoni
 
 // numeri separati da spazi nella prima riga di un file in /dev/shmem; ritorna quanti ne ha letti
 u32 leggiNumeri(const char* path, u32* v, u32 quanti) {
@@ -681,12 +741,12 @@ u32 leggiNumeri(const char* path, u32* v, u32 quanti) {
     return k;
 }
 
-void leggiRete(Rete* r) { u32 v[4]; leggiNumeri(kRete, v, 4); r->ip = v[0]; r->trovato = v[1]; r->arp = v[2]; r->scansione = v[3]; }
+void leggiRete(Rete* r) { u32 v[5]; leggiNumeri(kRete, v, 5); r->ip = v[0]; r->trovato = v[1]; r->arp = v[2]; r->scansione = v[3]; r->vuota = v[4]; }
 
 void scriviRete(const Rete& r) {
     void* f = fopen(kRete, "w");
     if (!f) return;
-    fprintf(f, "%u %u %u %u\n", r.ip, r.trovato, r.arp, r.scansione);
+    fprintf(f, "%u %u %u %u %u\n", r.ip, r.trovato, r.arp, r.scansione, r.vuota);
     fclose(f);
 }
 
@@ -723,9 +783,12 @@ u32 trovaTelefono() {
     g_nCandidati = 0;
     u32 ora = (u32)time(0);
     leggiRete(&r);
-    if (passati(r.arp, ora, kOgniArp)) {
+    if (passati(r.arp, ora, r.vuota ? kOgniArpVuota : kOgniArp)) {
         r.arp = ora; scriviRete(r);
-        candidatiDaArp();
+        int righe = candidatiDaArp();
+        // v14: senza telefono sul Wi-Fi dell'auto la prossima lettura fra 60 s (non 15)
+        bool vuota = righe >= 0 && g_nCandidati == 0;
+        if (vuota != (r.vuota != 0)) { leggiRete(&r); r.vuota = vuota ? 1 : 0; scriviRete(r); }
         if (g_nCandidati == 0 && passati(r.scansione, ora, kOgniScansione)) {
             r.scansione = ora; scriviRete(r);
             scriviLog("telefono non nella tabella ARP: scansione di 172.16.224.x");
@@ -1147,7 +1210,7 @@ void appOnFinalize(bmw::PluginApp* self) {
 }
 
 bmw::PluginApp* creaApp(bmw::IDispatcher& dispatcher, const char* name, const bmw::Bundle& params, const bmw::Bundle& config) {
-    scriviLog("create(%s) %s %s", name ? name : "(null)", NOME_PLUGIN, VERSIONE_PLUGIN);
+    scriviLog("create(%s) %s %s (build %s)", name ? name : "(null)", NOME_PLUGIN, VERSIONE_PLUGIN, BUILD_PLUGIN);
     if (access(kDisable, F_OK_Q) == 0) { scriviLog("disattivato da %s", kDisable); return 0; }
     u32 avvii = leggiAvvii();
     if (avvii >= kMaxAvvii) { scriviLog("disattivato: %u avvii senza arrivare a %u s (cancella %s per riprovare)", avvii, kSecondiSano / 2, kAvvii); return 0; }

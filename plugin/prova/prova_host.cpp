@@ -37,7 +37,67 @@ void cdsDaIdrive(const char* nome, const char* json) {
         if (!strncmp(bmw::g_nomiCds[i], nome, 64)) bmw::g_delegati[i].funzione(bmw::g_delegati[i].oggetto, *(const bmw::BasicString<u16>*)&p);
 }
 #endif
+// v14: spawn() di QNX sul PC: fork + dup2 secondo la mappa dei descrittori + execve (stesso contratto: solo i
+// descrittori della mappa arrivano al figlio)
+extern "C" int fork(void);
+extern "C" int dup2(int, int);
+extern "C" int execve(const char*, char* const*, char* const*);
+extern "C" void _exit(int);
+extern "C" int setenv(const char*, const char*, int);
+extern "C" int system(const char*);
+extern "C" int spawn(const char* path, int n, const int* mappa, const void*, char* const* argv, char* const* envp) {
+    int pid = fork();
+    if (pid != 0) return pid;
+    int tmp[16];
+    for (int i = 0; i < n; ++i) tmp[i] = mappa[i] >= 0 ? dup2(mappa[i], 100 + i) : -1;
+    for (int fd = 0; fd < 100; ++fd) close(fd);
+    for (int i = 0; i < n; ++i) if (tmp[i] >= 0) { dup2(tmp[i], i); close(tmp[i]); }
+    execve(path, argv, envp);
+    _exit(127);
+    return -1;
+}
+// v14: finto arp. Lascia un segno se gli arriva LD_PRELOAD e conta le volte che parte
+void fintoArp(bool conTelefono) {
+    void* f = fopen("/tmp/idriveponte-arp", "w");
+    fprintf(f, "#!/bin/sh\n[ -n \"$LD_PRELOAD\" ] && echo \"$LD_PRELOAD\" > /tmp/idriveponte-arp.preload\n"
+               "echo x >> /tmp/idriveponte-arp.volte\n%s"
+               "echo '? (10.0.0.1) at 00:11:22:33:44:55 on en5'\necho '? (172.16.224.9) at (incomplete) on wfd0'\n",
+            conTelefono ? "echo '? (172.16.224.7) at aa:bb:cc:dd:ee:ff on wfd0'\n" : "");
+    fclose(f);
+    system("chmod 755 /tmp/idriveponte-arp; rm -f /tmp/idriveponte-arp.preload /tmp/idriveponte-arp.volte");
+}
+u32 volteArp() { u32 n = 0; void* f = fopen("/tmp/idriveponte-arp.volte", "r"); char r[8]; while (f && fgets(r, sizeof(r), f)) ++n; if (f) fclose(f); return n; }
+void provaArp() {
+    printf("== v14: arp avviato senza sh e senza LD_PRELOAD\n");
+    setenv("LD_PRELOAD", "/lib/libKD-finta.so", 1);
+    u32 ora = (u32)time(0);
+    fintoArp(true);
+    g_nCandidati = 0;
+    int righe = candidatiDaArp();
+    printf("  righe %d, candidati %u (%s), LD_PRELOAD arrivato ad arp: %s\n", righe, g_nCandidati,
+           g_nCandidati == 1 && g_candidati[0] == ip4(172, 16, 224, 7) ? "172.16.224.7" : "SBAGLIATI",
+           access("/tmp/idriveponte-arp.preload", F_OK_Q) == 0 ? "SI' (SBAGLIATO)" : "no");
+    printf("== v14: senza telefono sul Wi-Fi: arp ogni 60 s, non ogni 15\n");
+    fintoArp(false);
+    { void* f = fopen(kRete, "w"); fprintf(f, "0 0 0 %u 0\n", ora); fclose(f); }   // scansione appena fatta
+    g_telefono = 0;
+    trovaTelefono();
+    { Rete r; leggiRete(&r); printf("  primo giro: arp %u volta, rete vuota=%u\n", volteArp(), r.vuota); }
+    { void* f = fopen(kRete, "w"); fprintf(f, "0 0 %u %u 1\n", ora - 20, ora); fclose(f); }   // arp di 20 s fa, vuota
+    trovaTelefono();
+    printf("  arp di 20 s fa e vuota: arp %s\n", volteArp() == 1 ? "NON ripetuto (giusto)" : "RIPETUTO (sbagliato)");
+    { void* f = fopen(kRete, "w"); fprintf(f, "0 0 %u %u 1\n", ora - 61, ora); fclose(f); }   // di 61 s fa
+    trovaTelefono();
+    printf("  arp di 61 s fa: arp %s\n", volteArp() == 2 ? "ripetuto (giusto)" : "NON ripetuto (sbagliato)");
+    fintoArp(true);
+    { void* f = fopen(kRete, "w"); fprintf(f, "0 0 %u %u 0\n", ora - 20, ora); fclose(f); }   // con telefono: 15 s
+    trovaTelefono();
+    printf("  arp di 20 s fa con telefono prima: arp %s\n", volteArp() == 1 ? "ripetuto (giusto)" : "NON ripetuto (sbagliato)");
+    unlink(kRete);
+    fflush(0);
+}
 int main() {
+    provaArp();
     static unsigned char mem[0x200];
     g_app = (bmw::PluginApp*)mem;
     preparaCaselle();
